@@ -4,18 +4,16 @@
 
 package frc.robot;
 
-import edu.wpi.first.units.measure.Frequency;
-import edu.wpi.first.wpilibj.Joystick;
+import edu.wpi.first.wpilibj.DigitalInput;
 import edu.wpi.first.wpilibj.TimedRobot;
 import edu.wpi.first.wpilibj.Timer;
 import edu.wpi.first.wpilibj.XboxController;
-import edu.wpi.first.wpilibj.motorcontrol.Talon;
 import edu.wpi.first.wpilibj.smartdashboard.SendableChooser;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 
-import java.security.spec.ECFieldFp;
-
+import com.ctre.phoenix6.controls.Follower;
 import com.ctre.phoenix6.hardware.TalonFX;
+import com.ctre.phoenix6.signals.MotorAlignmentValue;
 import com.ctre.phoenix6.signals.NeutralModeValue;
 
 /**
@@ -42,6 +40,10 @@ public class Robot extends TimedRobot {
   TalonFX frontEndEffectorMotor;
   TalonFX backEndEffectorMotor;
   TalonFX elevatorMotor;
+  TalonFX elevatorMotor2;
+
+  DigitalInput topLimit;
+  DigitalInput bottomLimit;
 
   private final XboxController driveController;
   private final XboxController operatorController;
@@ -49,13 +51,17 @@ public class Robot extends TimedRobot {
   private int state;
   private Timer autoTimer;
   private double mulTplIR;
+  private double leftXDeadzone;
+  private double leftYDeadzone;
 
   //constants
-  private double AUTO_DRIVE_SPEED;
-  private double END_EFFECTOR_SPEED;
-  private double ELEVATOR_SPEED;
-  private double ELEVATOR_UP;
-  private double LOW_OVEN_HEIGHT;
+  private static final double AUTO_DRIVE_SPEED = 2491;
+  private static final double DEADZONE_SIZE = 0.05;
+  private static final double DRIVE_INPUT_SCALER = 1.053;
+  private static final double END_EFFECTOR_SPEED = 2491;
+  private static final double ELEVATOR_SPEED = 2491;
+  private static final double ELEVATOR_UP = 2491;
+  private static final double LOW_OVEN_HEIGHT = 2491;
 
   public enum RobotSide{
     left,
@@ -75,18 +81,18 @@ public class Robot extends TimedRobot {
     frontEndEffectorMotor = new TalonFX(2491);
     backEndEffectorMotor = new TalonFX(2491);
     elevatorMotor = new TalonFX(2491);
+    elevatorMotor2 = new TalonFX(2491);
+    elevatorMotor2.setControl(new Follower(2491, MotorAlignmentValue.Aligned));
+
+    topLimit = new DigitalInput(0);
+    bottomLimit = new DigitalInput(1);
     
     driveController = new XboxController(0);
     operatorController = new XboxController(1);
 
     state = 0;
     autoTimer = new Timer();
-
-    AUTO_DRIVE_SPEED = 2491;
-    END_EFFECTOR_SPEED = 2491;
-    ELEVATOR_SPEED = 2491;
-    ELEVATOR_UP = 2491;
-    LOW_OVEN_HEIGHT = 2491;
+    
 
     m_chooser.addOption("One Cookie Oven 🟦", oneCookieOvenB);
     m_chooser.addOption("One Cookie Oven 🟥", oneCookieOvenR);
@@ -179,19 +185,21 @@ public class Robot extends TimedRobot {
 
   /** This function is called periodically during operator control. */
   @Override
-  public void teleopPeriodic() {
+  public void teleopPeriodic() {   
     //drive slower if the elevator is up
     if (elevatorMotor.getPosition().getValueAsDouble() > 2491) {
-      mulTplIR = 2491;
-    } else  {
       mulTplIR = 24.91;
+    } else  {
+      mulTplIR = 2491;
     }
 
+    applyDeadzone();
+
     // Drive control using the left joystick on the drive controller. Forwad, backward, turn, or a combination
-    lDriveMotor1.set(mulTplIR * (driveController.getLeftY() + driveController.getLeftX()));
-    lDriveMotor2.set(mulTplIR * (driveController.getLeftY() + driveController.getLeftX()));
-    rDriveMotor1.set(mulTplIR * (driveController.getLeftY() - driveController.getLeftX()));
-    rDriveMotor2.set(mulTplIR * (driveController.getLeftY() - driveController.getLeftX()));
+    lDriveMotor1.set(mulTplIR * (leftYDeadzone + leftXDeadzone));
+    lDriveMotor2.set(mulTplIR * (leftYDeadzone + leftXDeadzone));
+    rDriveMotor1.set(mulTplIR * (leftYDeadzone - leftXDeadzone));
+    rDriveMotor2.set(mulTplIR * (leftYDeadzone - leftXDeadzone));
 
     // Front end effector control using the left bumper button on the operator controller
     if (driveController.getLeftBumperButton()) {
@@ -208,27 +216,27 @@ public class Robot extends TimedRobot {
     }
 
     // Elevator control
-    if (operatorController.getRightTriggerAxis() > 0.5 && elevatorMotor.getPosition().getValueAsDouble() < 2491) {
+    if (operatorController.getRightTriggerAxis() > 0.5 && !topLimit.get()) {
       //go up if the elevator is not at the top limit
       elevatorMotor.set(ELEVATOR_SPEED);
 
-    } else if (operatorController.getLeftTriggerAxis() > 0.5 && elevatorMotor.getPosition().getValueAsDouble() > 0) {
+    } else if (operatorController.getLeftTriggerAxis() > 0.5 && !bottomLimit.get()) {
       //go down if the elevator is not at the bottom limit
       elevatorMotor.set(-ELEVATOR_SPEED);
 
-    } else if (operatorController.getRightStickButton()) {
+    } else if (operatorController.getRightStickButton() && !bottomLimit.get()) {
       // the elevator goes allll the way down ):
       elevatorMotor.setPosition(0);
     
-    } else if (operatorController.getLeftStickButton()) {
+    } else if (operatorController.getLeftStickButton() && !topLimit.get()) {
       // the elevator goes aaaal the way up (:
       elevatorMotor.setPosition(ELEVATOR_UP);
 
     } else if (operatorController.getLeftBumperButton()) {
-      // the elvatorrr goes aalll the way to the low oven hight set point ¯\_(ツ)_/¯
+      // the elvatorrr goes aalll the way to the low oven height set point ¯\_(ツ)_/¯
       elevatorMotor.setPosition(LOW_OVEN_HEIGHT);
 
-    } else {
+    } else if (topLimit.get() || bottomLimit.get()) {
       elevatorMotor.stopMotor();
     }
   }
@@ -265,6 +273,24 @@ public class Robot extends TimedRobot {
   @Override
   public void simulationPeriodic() {}
 
+
+  public void applyDeadzone() {
+    if (driveController.getLeftX() < DEADZONE_SIZE && driveController.getLeftX() > -DEADZONE_SIZE) {
+      leftXDeadzone = 0;
+    } else if (driveController.getLeftX() > 0) {
+      leftXDeadzone = (driveController.getLeftX() - DEADZONE_SIZE) * DRIVE_INPUT_SCALER;
+    } else {
+      leftXDeadzone = (driveController.getLeftX() + DEADZONE_SIZE) * DRIVE_INPUT_SCALER;
+    }
+
+    if (driveController.getLeftY() < DEADZONE_SIZE && driveController.getLeftY() > -DEADZONE_SIZE) {
+      leftYDeadzone = 0;
+    } else if (driveController.getLeftY() > 0) {
+      leftYDeadzone = (driveController.getLeftY() - DEADZONE_SIZE) * DRIVE_INPUT_SCALER;
+    } else {
+      leftYDeadzone = (driveController.getLeftY() + DEADZONE_SIZE) * DRIVE_INPUT_SCALER;
+    }
+  }
 
   //Turn left, turn right, drive straight, or stop. For Autonomous.
   public void driveAuto(RobotSide robotSide, Double Speed) {
