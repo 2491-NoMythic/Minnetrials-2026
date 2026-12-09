@@ -11,10 +11,13 @@ import edu.wpi.first.wpilibj.XboxController;
 import edu.wpi.first.wpilibj.smartdashboard.SendableChooser;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 
+import com.ctre.phoenix6.configs.TalonFXConfiguration;
 import com.ctre.phoenix6.controls.Follower;
 import com.ctre.phoenix6.hardware.TalonFX;
+import com.ctre.phoenix6.signals.ForwardLimitSourceValue;
 import com.ctre.phoenix6.signals.MotorAlignmentValue;
 import com.ctre.phoenix6.signals.NeutralModeValue;
+import com.ctre.phoenix6.signals.ReverseLimitSourceValue;
 
 /**
  * The methods in this class are called automatically corresponding to each mode, as described in
@@ -33,17 +36,13 @@ public class Robot extends TimedRobot {
   private String m_autoSelected;
   private final SendableChooser<String> m_chooser = new SendableChooser<>();
 
-  TalonFX lDriveMotor1;
-  TalonFX lDriveMotor2;
-  TalonFX rDriveMotor1;
-  TalonFX rDriveMotor2;
-  TalonFX frontEndEffectorMotor;
-  TalonFX backEndEffectorMotor;
+  TalonFX lDriveMotor;
+  TalonFX rDriveMotor;
+  TalonFX endEffectorMotor;
+  TalonFX endEffectorRotator;
   TalonFX elevatorMotor;
   TalonFX elevatorMotor2;
-
-  DigitalInput topLimit;
-  DigitalInput bottomLimit;
+  
 
   private final XboxController driveController;
   private final XboxController operatorController;
@@ -55,13 +54,27 @@ public class Robot extends TimedRobot {
   private double leftYDeadzone;
 
   //constants
+  private static final int L_DRIVE_MOTOR = 2491;
+  private static final int R_DRIVE_MOTOR = 2491;
+  private static final int END_EFFECTOR_MOTOR = 2491;
+  private static final int END_EFFECTOR_ROTATOR = 2491;
+  private static final int ELEVATOR_MOTOR = 2491;
+  private static final int ELEVATOR_MOTOR2 = 2491;
+  private static final double END_EFFECTOR_90_DEGREES = 27/4;
   private static final double AUTO_DRIVE_SPEED = 2491;
   private static final double DEADZONE_SIZE = 0.05;
-  private static final double DRIVE_INPUT_SCALER = 1.053;
+  private static final double DRIVE_INPUT_SCALER = 1 / (1 - DEADZONE_SIZE);
   private static final double END_EFFECTOR_SPEED = 2491;
   private static final double ELEVATOR_SPEED = 2491;
   private static final double ELEVATOR_UP = 2491;
   private static final double LOW_OVEN_HEIGHT = 2491;
+  private static final double TURN_90_TIME = 2491;
+  private static final double INTAKE_TIME = 2491;
+  private static final double TWO_COOKIE_DRIVE1 = 2491;
+  private static final double TWO_COOKIE_DRIVE2 = 2491;
+  private static final double ONE_COOKIE_DRIVE1 = 2491;
+  private static final double OVEN_BACKUP1 = 2491;
+  private static final double OVEN_BACKUP2 = 2491;
 
   public enum RobotSide{
     left,
@@ -74,18 +87,20 @@ public class Robot extends TimedRobot {
    * initialization code.
    */
   public Robot() {
-    lDriveMotor1 = new TalonFX(2491);
-    lDriveMotor2 = new TalonFX(2491);
-    rDriveMotor1 = new TalonFX(2491);
-    rDriveMotor2 = new TalonFX(2491);
-    frontEndEffectorMotor = new TalonFX(2491);
-    backEndEffectorMotor = new TalonFX(2491);
-    elevatorMotor = new TalonFX(2491);
-    elevatorMotor2 = new TalonFX(2491);
-    elevatorMotor2.setControl(new Follower(2491, MotorAlignmentValue.Aligned));
+    lDriveMotor = new TalonFX(L_DRIVE_MOTOR);
+    rDriveMotor = new TalonFX(R_DRIVE_MOTOR);
+    endEffectorMotor = new TalonFX(END_EFFECTOR_MOTOR);
+    endEffectorRotator = new TalonFX(END_EFFECTOR_ROTATOR);
+    elevatorMotor = new TalonFX(ELEVATOR_MOTOR);
+    elevatorMotor2 = new TalonFX(ELEVATOR_MOTOR2);
+    elevatorMotor2.setControl(new Follower(ELEVATOR_MOTOR, MotorAlignmentValue.Opposed));
+    var configs = new TalonFXConfiguration();
+      configs.HardwareLimitSwitch.ForwardLimitSource = ForwardLimitSourceValue.RemoteCANcoder;
+      configs.HardwareLimitSwitch.ForwardLimitRemoteSensorID = L_DRIVE_MOTOR;
+      configs.HardwareLimitSwitch.ReverseLimitSource = ReverseLimitSourceValue.RemoteCANcoder;
+      configs.HardwareLimitSwitch.ReverseLimitRemoteSensorID = R_DRIVE_MOTOR;
+    elevatorMotor.getConfigurator().apply(configs);
 
-    topLimit = new DigitalInput(0);
-    bottomLimit = new DigitalInput(1);
     
     driveController = new XboxController(0);
     operatorController = new XboxController(1);
@@ -196,39 +211,43 @@ public class Robot extends TimedRobot {
     applyDeadzone();
 
     // Drive control using the left joystick on the drive controller. Forwad, backward, turn, or a combination
-    lDriveMotor1.set(mulTplIR * (leftYDeadzone + leftXDeadzone));
-    lDriveMotor2.set(mulTplIR * (leftYDeadzone + leftXDeadzone));
-    rDriveMotor1.set(mulTplIR * (leftYDeadzone - leftXDeadzone));
-    rDriveMotor2.set(mulTplIR * (leftYDeadzone - leftXDeadzone));
+    lDriveMotor.set(mulTplIR * (leftYDeadzone + leftXDeadzone));
+    rDriveMotor.set(mulTplIR * (leftYDeadzone - leftXDeadzone));
 
     // Front end effector control using the left bumper button on the operator controller
     if (driveController.getLeftBumperButton()) {
-      frontEndEffectorMotor.set(END_EFFECTOR_SPEED);
+      endEffectorMotor.set(END_EFFECTOR_SPEED);
+
+    } else if (driveController.getRightBumperButton()) {
+      endEffectorMotor.set(-END_EFFECTOR_SPEED);
+
     } else {
-      frontEndEffectorMotor.stopMotor();
+      endEffectorMotor.stopMotor();
     }
 
-    // Back end effector control using the right bumper button on the operator controller
-    if (driveController.getRightBumperButton()) {
-      backEndEffectorMotor.set(END_EFFECTOR_SPEED);
-    } else {
-      backEndEffectorMotor.stopMotor();
+    // End effector rotator control
+    if (operatorController.getAButton()) {
+      endEffectorRotator.setPosition(0);
+
+    } else if (operatorController.getBButton()) {
+      endEffectorRotator.setPosition(END_EFFECTOR_90_DEGREES);
     }
+
 
     // Elevator control
-    if (operatorController.getRightTriggerAxis() > 0.5 && !topLimit.get()) {
+    if (operatorController.getRightTriggerAxis() > 0.5) {
       //go up if the elevator is not at the top limit
       elevatorMotor.set(ELEVATOR_SPEED);
 
-    } else if (operatorController.getLeftTriggerAxis() > 0.5 && !bottomLimit.get()) {
+    } else if (operatorController.getLeftTriggerAxis() > 0.5) {
       //go down if the elevator is not at the bottom limit
       elevatorMotor.set(-ELEVATOR_SPEED);
 
-    } else if (operatorController.getRightStickButton() && !bottomLimit.get()) {
+    } else if (operatorController.getRightStickButton()) {
       // the elevator goes allll the way down ):
       elevatorMotor.setPosition(0);
     
-    } else if (operatorController.getLeftStickButton() && !topLimit.get()) {
+    } else if (operatorController.getLeftStickButton()) {
       // the elevator goes aaaal the way up (:
       elevatorMotor.setPosition(ELEVATOR_UP);
 
@@ -236,7 +255,7 @@ public class Robot extends TimedRobot {
       // the elvatorrr goes aalll the way to the low oven height set point ¯\_(ツ)_/¯
       elevatorMotor.setPosition(LOW_OVEN_HEIGHT);
 
-    } else if (topLimit.get() || bottomLimit.get()) {
+    } else {
       elevatorMotor.stopMotor();
     }
   }
@@ -244,12 +263,10 @@ public class Robot extends TimedRobot {
   /** This function is called once when the robot is disabled. */
   @Override
   public void disabledInit() {
-    lDriveMotor1.setNeutralMode(NeutralModeValue.Coast);
-    lDriveMotor2.setNeutralMode(NeutralModeValue.Coast);
-    rDriveMotor1.setNeutralMode(NeutralModeValue.Coast);
-    rDriveMotor2.setNeutralMode(NeutralModeValue.Coast);
-    frontEndEffectorMotor.setNeutralMode(NeutralModeValue.Coast);
-    backEndEffectorMotor.setNeutralMode(NeutralModeValue.Coast);
+    lDriveMotor.setNeutralMode(NeutralModeValue.Coast);
+    rDriveMotor.setNeutralMode(NeutralModeValue.Coast);
+    endEffectorMotor.setNeutralMode(NeutralModeValue.Coast);
+    endEffectorRotator.setNeutralMode(NeutralModeValue.Coast);
     elevatorMotor.setNeutralMode(NeutralModeValue.Coast);
   }
 
@@ -296,28 +313,20 @@ public class Robot extends TimedRobot {
   public void driveAuto(RobotSide robotSide, Double Speed) {
     switch (robotSide) {
       case left:
-        lDriveMotor1.set(Speed);
-        lDriveMotor2.set(Speed);
-        rDriveMotor1.set(0.0);
-        rDriveMotor2.set(0.0);
+        lDriveMotor.set(Speed);
+        rDriveMotor.set(0.0);
         break;
       case right:
-        rDriveMotor1.set(Speed);
-        rDriveMotor2.set(Speed);
-        lDriveMotor1.set(0.0);
-        lDriveMotor2.set(0.0);
+        rDriveMotor.set(Speed);
+        lDriveMotor.set(0.0);
         break;
       case both:
-        rDriveMotor2.set(Speed);
-        lDriveMotor1.set(Speed);
-        lDriveMotor2.set(Speed);
-        rDriveMotor1.set(Speed);
+        lDriveMotor.set(Speed);
+        rDriveMotor.set(Speed);
         break;
       default:
-        rDriveMotor2.stopMotor();
-        lDriveMotor1.stopMotor();
-        lDriveMotor2.stopMotor();
-        rDriveMotor1.stopMotor();
+        lDriveMotor.stopMotor();
+        rDriveMotor.stopMotor();
         break;
       }
     }
@@ -331,73 +340,76 @@ public class Robot extends TimedRobot {
         state++;
         break;
       case 1:
-        if (autoTimer.get() > 2491) {
+        if (autoTimer.get() > TWO_COOKIE_DRIVE1) {
           driveAuto(RobotSide.both, 0.0);
-          frontEndEffectorMotor.set(END_EFFECTOR_SPEED);
+          endEffectorMotor.set(END_EFFECTOR_SPEED);
+          autoTimer.reset();
           state++;
         }
         break;
       case 2:
-        if (autoTimer.get() > 2491) {
-          frontEndEffectorMotor.stopMotor();
+        if (autoTimer.get() > INTAKE_TIME) {
+          endEffectorMotor.stopMotor();
           driveAuto(RobotSide.left, -AUTO_DRIVE_SPEED);
+          autoTimer.reset();
           state++;
         }
         break;
       case 3:
-        if (autoTimer.get() > 2491) {
+        if (autoTimer.get() > TURN_90_TIME) {
           driveAuto(RobotSide.both, 0.0);
           elevatorMotor.set(ELEVATOR_SPEED);
+          autoTimer.reset();
           state++;
         }
         break;
       case 4:
-        if (elevatorMotor.getPosition().getValueAsDouble() > 2491) {
+        if (elevatorMotor.getPosition().getValueAsDouble() > ELEVATOR_UP) {
           elevatorMotor.stopMotor();
+          endEffectorRotator.setPosition(END_EFFECTOR_90_DEGREES);
           driveAuto(RobotSide.both, AUTO_DRIVE_SPEED);
+          autoTimer.reset();
           state++;
         }
         break;
       case 5:
-        if (autoTimer.get() > 2491) {
+        if (autoTimer.get() > TWO_COOKIE_DRIVE2) {
           driveAuto(RobotSide.both, 0.0);
+          endEffectorMotor.set(-END_EFFECTOR_SPEED);
+          autoTimer.reset();
           state++;
         }
         break;
       case 6:
-        if (autoTimer.get() > 2491) {
-          frontEndEffectorMotor.set(-END_EFFECTOR_SPEED);
-          backEndEffectorMotor.set(-END_EFFECTOR_SPEED);
+        if (autoTimer.get() > INTAKE_TIME) {
+          endEffectorMotor.stopMotor();
+          driveAuto(RobotSide.both, -AUTO_DRIVE_SPEED);
+          autoTimer.reset();
           state++;
         }
         break;
       case 7:
-        if (autoTimer.get() > 2491) {
-          frontEndEffectorMotor.stopMotor();
-          backEndEffectorMotor.stopMotor();
-          driveAuto(RobotSide.both, -AUTO_DRIVE_SPEED);
+        if (autoTimer.get() > OVEN_BACKUP1) {
+          elevatorMotor.setPosition(0);
+          driveAuto(RobotSide.right, -AUTO_DRIVE_SPEED);
+          autoTimer.reset();
           state++;
         }
         break;
       case 8:
-        if (autoTimer.get() > 2491) {
-          driveAuto(RobotSide.right, -AUTO_DRIVE_SPEED);
+        if (autoTimer.get() > TURN_90_TIME) {
+          driveAuto(RobotSide.both, -AUTO_DRIVE_SPEED);
+          autoTimer.reset();
           state++;
         }
         break;
       case 9:
-        if (autoTimer.get() > 2491) {
-          driveAuto(RobotSide.both, -AUTO_DRIVE_SPEED);
-          state++;
-        }
-        break;
-      case 10:
-        if (autoTimer.get() > 2491) {
+        if (autoTimer.get() > OVEN_BACKUP2) {
           driveAuto(RobotSide.both, 0.0);
           state++;
         }
         break;
-      case 11:
+      case 10:
         break;   
       default:
         break;
@@ -413,73 +425,76 @@ public class Robot extends TimedRobot {
         state++;
         break;
       case 1:
-        if (autoTimer.get() > 2491) {
+        if (autoTimer.get() > TWO_COOKIE_DRIVE1) {
           driveAuto(RobotSide.both, 0.0);
-          frontEndEffectorMotor.set(END_EFFECTOR_SPEED);
+          endEffectorMotor.set(END_EFFECTOR_SPEED);
+          autoTimer.reset();
           state++;
         }
         break;
       case 2:
-        if (autoTimer.get() > 2491) {
-          frontEndEffectorMotor.stopMotor();
+        if (autoTimer.get() > INTAKE_TIME) {
+          endEffectorMotor.stopMotor();
           driveAuto(RobotSide.right, -AUTO_DRIVE_SPEED);
+          autoTimer.reset();
           state++;
         }
         break;
       case 3:
-        if (autoTimer.get() > 2491) {
+        if (autoTimer.get() > TURN_90_TIME) {
           driveAuto(RobotSide.both, 0.0);
           elevatorMotor.set(ELEVATOR_SPEED);
+          autoTimer.reset();
           state++;
         }
         break;
       case 4:
-        if (elevatorMotor.getPosition().getValueAsDouble() > 2491) {
+        if (elevatorMotor.getPosition().getValueAsDouble() > ELEVATOR_UP) {
           elevatorMotor.stopMotor();
+          endEffectorRotator.setPosition(END_EFFECTOR_90_DEGREES);
           driveAuto(RobotSide.both, AUTO_DRIVE_SPEED);
+          autoTimer.reset();
           state++;
         }
         break;
       case 5:
-        if (autoTimer.get() > 2491) {
+        if (autoTimer.get() > TWO_COOKIE_DRIVE2) {
           driveAuto(RobotSide.both, 0.0);
+          endEffectorMotor.set(-END_EFFECTOR_SPEED);
+          autoTimer.reset();
           state++;
         }
         break;
       case 6:
-        if (autoTimer.get() > 2491) {
-          frontEndEffectorMotor.set(-END_EFFECTOR_SPEED);
-          backEndEffectorMotor.set(-END_EFFECTOR_SPEED);
+        if (autoTimer.get() > INTAKE_TIME) {
+          endEffectorMotor.stopMotor();
+          driveAuto(RobotSide.both, -AUTO_DRIVE_SPEED);
+          autoTimer.reset();
           state++;
         }
         break;
       case 7:
         if (autoTimer.get() > 2491) {
-          frontEndEffectorMotor.stopMotor();
-          backEndEffectorMotor.stopMotor();
-          driveAuto(RobotSide.both, -AUTO_DRIVE_SPEED);
+          elevatorMotor.setPosition(OVEN_BACKUP1);
+          driveAuto(RobotSide.left, -AUTO_DRIVE_SPEED);
+          autoTimer.reset();
           state++;
         }
         break;
       case 8:
-        if (autoTimer.get() > 2491) {
-          driveAuto(RobotSide.left, -AUTO_DRIVE_SPEED);
+        if (autoTimer.get() > TURN_90_TIME) {
+          driveAuto(RobotSide.both, -AUTO_DRIVE_SPEED);
+          autoTimer.reset();
           state++;
         }
         break;
       case 9:
-        if (autoTimer.get() > 2491) {
-          driveAuto(RobotSide.both, -AUTO_DRIVE_SPEED);
-          state++;
-        }
-        break;
-      case 10:
-        if (autoTimer.get() > 2491) {
+        if (autoTimer.get() > OVEN_BACKUP2) {
           driveAuto(RobotSide.both, 0.0);
           state++;
         }
         break;
-      case 11:
+      case 10:
         break;   
       default:
         break;
@@ -495,54 +510,60 @@ public class Robot extends TimedRobot {
         state++;
         break;
       case 1: 
-        if (autoTimer.get() > 2491) {
+        if (autoTimer.get() > ONE_COOKIE_DRIVE1) {
           driveAuto(RobotSide.both, 0.0);
           elevatorMotor.set(ELEVATOR_SPEED);
+          autoTimer.reset();
           state++;
         }
         break;
       case 2:
-        if (elevatorMotor.getPosition().getValueAsDouble() > 2491) {
+        if (elevatorMotor.getPosition().getValueAsDouble() > ELEVATOR_UP) {
           elevatorMotor.stopMotor();
+          endEffectorRotator.setPosition(END_EFFECTOR_90_DEGREES);
           driveAuto(RobotSide.right, AUTO_DRIVE_SPEED);
+          autoTimer.reset();
           state++;
         }
         break;
       case 3:
-        if (autoTimer.get() > 2491) {
+        if (autoTimer.get() > TURN_90_TIME) {
           driveAuto(RobotSide.both, 0.0);
-          frontEndEffectorMotor.set(-END_EFFECTOR_SPEED);
-          backEndEffectorMotor.set(-END_EFFECTOR_SPEED);
+          endEffectorMotor.set(-END_EFFECTOR_SPEED);
+          autoTimer.reset();
           state++;
         }
         break;
       case 4:
-        if (autoTimer.get() > 2491) {
-          frontEndEffectorMotor.stopMotor();
-          backEndEffectorMotor.stopMotor();
-          driveAuto(RobotSide.both,-AUTO_DRIVE_SPEED);
+        if (autoTimer.get() > INTAKE_TIME) {
+          endEffectorMotor.stopMotor();
+          driveAuto(RobotSide.both, -AUTO_DRIVE_SPEED);
+          autoTimer.reset();
           state++;
         }
         break;
       case 5:
-        if (autoTimer.get() > 2491) {
+        if (autoTimer.get() > OVEN_BACKUP1) {
+          elevatorMotor.setPosition(0);
           driveAuto(RobotSide.right, -AUTO_DRIVE_SPEED);
+          autoTimer.reset();
           state++;
         }
         break;
       case 6:
-        if (autoTimer.get() > 2491) {
+        if (autoTimer.get() > TURN_90_TIME) {
           driveAuto(RobotSide.both, -AUTO_DRIVE_SPEED);
+          autoTimer.reset();
           state++;
         }
         break;
       case 7:
-        if (autoTimer.get() > 2491) {
+        if (autoTimer.get() > OVEN_BACKUP2) {
           driveAuto(RobotSide.both, 0.0);
           state++;
         }
         break;
-      case 11:
+      case 8:
         break;   
       default:
         break;
@@ -559,53 +580,59 @@ public class Robot extends TimedRobot {
         break;
       case 1: 
         if (autoTimer.get() > 2491) {
-          driveAuto(RobotSide.both, 0.0);
+          driveAuto(RobotSide.both, ONE_COOKIE_DRIVE1);
           elevatorMotor.set(ELEVATOR_SPEED);
+          autoTimer.reset();
           state++;
         }
         break;
       case 2:
-        if (elevatorMotor.getPosition().getValueAsDouble() > 2491) {
+        if (elevatorMotor.getPosition().getValueAsDouble() > ELEVATOR_UP) {
           elevatorMotor.stopMotor();
+          endEffectorRotator.setPosition(END_EFFECTOR_90_DEGREES);
           driveAuto(RobotSide.left, AUTO_DRIVE_SPEED);
+          autoTimer.reset();
           state++;
         }
         break;
       case 3:
-        if (autoTimer.get() > 2491) {
+        if (autoTimer.get() > TURN_90_TIME) {
           driveAuto(RobotSide.both, 0.0);
-          frontEndEffectorMotor.set(-END_EFFECTOR_SPEED);
-          backEndEffectorMotor.set(-END_EFFECTOR_SPEED);
+          endEffectorMotor.set(-END_EFFECTOR_SPEED);
+          autoTimer.reset();
           state++;
         }
         break;
       case 4:
-        if (autoTimer.get() > 2491) {
-          frontEndEffectorMotor.stopMotor();
-          backEndEffectorMotor.stopMotor();
+        if (autoTimer.get() > INTAKE_TIME) {
+          endEffectorMotor.stopMotor();
           driveAuto(RobotSide.both, -AUTO_DRIVE_SPEED);
+          autoTimer.reset();
           state++;
         }
         break;
       case 5:
-        if (autoTimer.get() > 2491) {
+        if (autoTimer.get() > OVEN_BACKUP1) {
+          elevatorMotor.setPosition(0);
           driveAuto(RobotSide.left, -AUTO_DRIVE_SPEED);
+          autoTimer.reset();
           state++;
         }
         break;
       case 6:
-        if (autoTimer.get() > 2491) {
+        if (autoTimer.get() > TURN_90_TIME) {
           driveAuto(RobotSide.both, -AUTO_DRIVE_SPEED);
+          autoTimer.reset();
           state++;
         }
         break;
       case 7:
-        if (autoTimer.get() > 2491) {
+        if (autoTimer.get() > OVEN_BACKUP2) {
           driveAuto(RobotSide.both, 0.0);
           state++;
         }
         break;
-      case 11:
+      case 8:
         break;   
       default:
         break;
@@ -621,36 +648,31 @@ public class Robot extends TimedRobot {
         state++;
         break;
       case 1: 
-        if (autoTimer.get() > 2491) {
+        if (autoTimer.get() > ONE_COOKIE_DRIVE1) {
           driveAuto(RobotSide.both, AUTO_DRIVE_SPEED);
           elevatorMotor.set(ELEVATOR_SPEED);
+          autoTimer.reset();
           state++;
         }
         break;
       case 2:
-        if (elevatorMotor.getPosition().getValueAsDouble() > 2491) {
+        if (elevatorMotor.getPosition().getValueAsDouble() > ELEVATOR_UP) {
           elevatorMotor.stopMotor();
+          endEffectorRotator.setPosition(END_EFFECTOR_90_DEGREES);
           driveAuto(RobotSide.left, AUTO_DRIVE_SPEED);
+          autoTimer.reset();
           state++;
         }
         break;
       case 3:
-        if (autoTimer.get() > 2491) {
+        if (autoTimer.get() > TURN_90_TIME) {
           driveAuto(RobotSide.both, 0.0);
-          frontEndEffectorMotor.set(-END_EFFECTOR_SPEED);
-          backEndEffectorMotor.set(-END_EFFECTOR_SPEED);
+          endEffectorMotor.set(-END_EFFECTOR_SPEED);
+          autoTimer.reset();
           state++;
         }
         break;
       case 4:
-        if (autoTimer.get() > 2491) {
-          frontEndEffectorMotor.stopMotor();
-          backEndEffectorMotor.stopMotor();
-          driveAuto(RobotSide.both,0.0);
-          state++;
-        }
-        break;
-      case 5:
         break;   
       default:
         break;
@@ -666,36 +688,31 @@ public class Robot extends TimedRobot {
         state++;
         break;
       case 1: 
-        if (autoTimer.get() > 2491) {
+        if (autoTimer.get() > ONE_COOKIE_DRIVE1) {
           driveAuto(RobotSide.both, 0.0);
           elevatorMotor.set(ELEVATOR_SPEED);
+          autoTimer.reset();
           state++;
         }
         break;
       case 2:
-        if (elevatorMotor.getPosition().getValueAsDouble() > 2491) {
+        if (elevatorMotor.getPosition().getValueAsDouble() > ELEVATOR_UP) {
           elevatorMotor.stopMotor();
+          endEffectorRotator.setPosition(END_EFFECTOR_90_DEGREES);
           driveAuto(RobotSide.right, AUTO_DRIVE_SPEED);
+          autoTimer.reset();
           state++;
         }
         break;
       case 3:
-        if (autoTimer.get() > 2491) {
+        if (autoTimer.get() > TURN_90_TIME) {
           driveAuto(RobotSide.both, 0.0);
-          frontEndEffectorMotor.set(-END_EFFECTOR_SPEED);
-          backEndEffectorMotor.set(-END_EFFECTOR_SPEED);
+          endEffectorMotor.set(-END_EFFECTOR_SPEED);
+          autoTimer.reset();
           state++;
         }
         break;
       case 4:
-        if (autoTimer.get() > 2491) {
-          frontEndEffectorMotor.stopMotor();
-          backEndEffectorMotor.stopMotor();
-          driveAuto(RobotSide.both,0.0);
-          state++;
-        }
-        break;
-      case 5:
         break;   
       default:
         break;
@@ -711,47 +728,46 @@ public class Robot extends TimedRobot {
         state++;
         break;
       case 1:
-        if (autoTimer.get() > 2491) {
+        if (autoTimer.get() > TWO_COOKIE_DRIVE1) {
           driveAuto(RobotSide.both, 0.0);
-          frontEndEffectorMotor.set(END_EFFECTOR_SPEED);
+          endEffectorMotor.set(END_EFFECTOR_SPEED);
+          autoTimer.reset();
           state++;
         }
         break;
       case 2:
-        if (autoTimer.get() > 2491) {
-          frontEndEffectorMotor.stopMotor();
+        if (autoTimer.get() > INTAKE_TIME) {
+          endEffectorMotor.stopMotor();
           driveAuto(RobotSide.right, -AUTO_DRIVE_SPEED);
+          autoTimer.reset();
           state++;
         }
         break;
       case 3:
-        if (autoTimer.get() > 2491) {
+        if (autoTimer.get() > TURN_90_TIME) {
           driveAuto(RobotSide.both, 0.0);
-          elevatorMotor.set(ELEVATOR_SPEED);
+          elevatorMotor.set(ELEVATOR_SPEED);  
+          autoTimer.reset();
           state++;
         }
         break;
       case 4:
-        if (elevatorMotor.getPosition().getValueAsDouble() > 2491) {
+        if (elevatorMotor.getPosition().getValueAsDouble() > ELEVATOR_UP) {
           elevatorMotor.stopMotor();
-          driveAuto(RobotSide.both, ELEVATOR_SPEED);
+          endEffectorRotator.setPosition(END_EFFECTOR_90_DEGREES);
+          driveAuto(RobotSide.both, AUTO_DRIVE_SPEED);        
+          autoTimer.reset();  
           state++;
         }
         break;
       case 5:
-        if (autoTimer.get() > 2491) {
+        if (autoTimer.get() > TWO_COOKIE_DRIVE2) {
           driveAuto(RobotSide.both, 0.0);
+          endEffectorMotor.set(-END_EFFECTOR_SPEED);
           state++;
         }
         break;
       case 6:
-        if (autoTimer.get() > 2491) {
-          frontEndEffectorMotor.set(-END_EFFECTOR_SPEED);
-          backEndEffectorMotor.set(-END_EFFECTOR_SPEED);
-          state++;
-        }
-        break;
-      case 7:
         break;
       default:
         break;
@@ -767,47 +783,46 @@ public class Robot extends TimedRobot {
         state++;
         break;
       case 1:
-        if (autoTimer.get() > 2491) {
+        if (autoTimer.get() > TWO_COOKIE_DRIVE1) {
           driveAuto(RobotSide.both, 0.0);
-          frontEndEffectorMotor.set(END_EFFECTOR_SPEED);
+          endEffectorMotor.set(END_EFFECTOR_SPEED);
+          autoTimer.reset();
           state++;
         }
         break;
       case 2:
-        if (autoTimer.get() > 2491) {
-          frontEndEffectorMotor.stopMotor();
+        if (autoTimer.get() > INTAKE_TIME) {
+          endEffectorMotor.stopMotor();
           driveAuto(RobotSide.left, -AUTO_DRIVE_SPEED);
+          autoTimer.reset();  
           state++;
         }
         break;
       case 3:
-        if (autoTimer.get() > 2491) {
+        if (autoTimer.get() > TURN_90_TIME) {
           driveAuto(RobotSide.both, 0.0);
           elevatorMotor.set(ELEVATOR_SPEED);
+          autoTimer.reset();
           state++;
         }
         break;
       case 4:
-        if (elevatorMotor.getPosition().getValueAsDouble() > 2491) {
+        if (elevatorMotor.getPosition().getValueAsDouble() > ELEVATOR_UP) {
           elevatorMotor.stopMotor();
+          endEffectorRotator.setPosition(END_EFFECTOR_90_DEGREES);
           driveAuto(RobotSide.both, AUTO_DRIVE_SPEED);
+          autoTimer.reset();
           state++;
         }
         break;
       case 5:
-        if (autoTimer.get() > 2491) {
+        if (autoTimer.get() > TWO_COOKIE_DRIVE2) {
           driveAuto(RobotSide.both, 0.0);
+          endEffectorMotor.set(-END_EFFECTOR_SPEED);
           state++;
         }
         break;
       case 6:
-        if (autoTimer.get() > 2491) {
-          frontEndEffectorMotor.set(-END_EFFECTOR_SPEED);
-          backEndEffectorMotor.set(-END_EFFECTOR_SPEED);
-          state++;
-        }
-        break;
-      case 7:
         break;
       default:
         break;
