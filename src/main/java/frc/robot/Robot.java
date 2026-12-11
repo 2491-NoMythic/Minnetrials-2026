@@ -4,7 +4,6 @@
 
 package frc.robot;
 
-import edu.wpi.first.wpilibj.DigitalInput;
 import edu.wpi.first.wpilibj.TimedRobot;
 import edu.wpi.first.wpilibj.Timer;
 import edu.wpi.first.wpilibj.XboxController;
@@ -13,8 +12,10 @@ import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 
 import com.ctre.phoenix6.configs.TalonFXConfiguration;
 import com.ctre.phoenix6.controls.Follower;
+import com.ctre.phoenix6.controls.PositionVoltage;
 import com.ctre.phoenix6.hardware.TalonFX;
 import com.ctre.phoenix6.signals.ForwardLimitSourceValue;
+import com.ctre.phoenix6.signals.InvertedValue;
 import com.ctre.phoenix6.signals.MotorAlignmentValue;
 import com.ctre.phoenix6.signals.NeutralModeValue;
 import com.ctre.phoenix6.signals.ReverseLimitSourceValue;
@@ -54,19 +55,21 @@ public class Robot extends TimedRobot {
   private double leftYDeadzone;
 
   //constants
-  private static final int L_DRIVE_MOTOR = 2491;
-  private static final int R_DRIVE_MOTOR = 2491;
-  private static final int END_EFFECTOR_MOTOR = 2491;
-  private static final int END_EFFECTOR_ROTATOR = 2491;
-  private static final int ELEVATOR_MOTOR = 2491;
-  private static final int ELEVATOR_MOTOR2 = 2491;
-  private static final double END_EFFECTOR_90_DEGREES = 27/4;
+  private static final int L_DRIVE_MOTOR = 2;
+  private static final int R_DRIVE_MOTOR = 1;
+  private static final int END_EFFECTOR_MOTOR = 6;
+  private static final int END_EFFECTOR_ROTATOR = 5;
+  private static final int ELEVATOR_MOTOR = 4;
+  private static final int ELEVATOR_MOTOR2 = 3;
+  private static final double END_EFFECTOR_90_DEGREES = 17;
   private static final double AUTO_DRIVE_SPEED = 2491;
   private static final double DEADZONE_SIZE = 0.05;
   private static final double DRIVE_INPUT_SCALER = 1 / (1 - DEADZONE_SIZE);
   private static final double END_EFFECTOR_SPEED = 2491;
   private static final double ELEVATOR_SPEED = 2491;
   private static final double ELEVATOR_UP = 2491;
+  private static final double mulTplIR_SLOW = 24.91;
+  private static final double mulTplIR_FAST = 1;
   private static final double LOW_OVEN_HEIGHT = 2491;
   private static final double TURN_90_TIME = 2491;
   private static final double INTAKE_TIME = 2491;
@@ -88,18 +91,29 @@ public class Robot extends TimedRobot {
    */
   public Robot() {
     lDriveMotor = new TalonFX(L_DRIVE_MOTOR);
+    var lDriveMotorConfigs = new TalonFXConfiguration();
+      lDriveMotorConfigs.HardwareLimitSwitch.ForwardLimitEnable = false;
+      lDriveMotorConfigs.HardwareLimitSwitch.ReverseLimitEnable = false;
+      lDriveMotorConfigs.MotorOutput.Inverted = InvertedValue.Clockwise_Positive;
+    lDriveMotor.getConfigurator().apply(lDriveMotorConfigs);
     rDriveMotor = new TalonFX(R_DRIVE_MOTOR);
+    var rDriveMotorConfigs = new TalonFXConfiguration();
+      rDriveMotorConfigs.MotorOutput.Inverted = InvertedValue.CounterClockwise_Positive;
+    rDriveMotor.getConfigurator().apply(rDriveMotorConfigs);
     endEffectorMotor = new TalonFX(END_EFFECTOR_MOTOR);
     endEffectorRotator = new TalonFX(END_EFFECTOR_ROTATOR);
+    var endEffectorRotatorConfigs = new TalonFXConfiguration();
+      endEffectorRotatorConfigs.Slot0.kP = 0.4;
+    endEffectorRotator.getConfigurator().apply(endEffectorRotatorConfigs);
     elevatorMotor = new TalonFX(ELEVATOR_MOTOR);
     elevatorMotor2 = new TalonFX(ELEVATOR_MOTOR2);
     elevatorMotor2.setControl(new Follower(ELEVATOR_MOTOR, MotorAlignmentValue.Opposed));
-    var configs = new TalonFXConfiguration();
-      configs.HardwareLimitSwitch.ForwardLimitSource = ForwardLimitSourceValue.RemoteCANcoder;
-      configs.HardwareLimitSwitch.ForwardLimitRemoteSensorID = L_DRIVE_MOTOR;
-      configs.HardwareLimitSwitch.ReverseLimitSource = ReverseLimitSourceValue.RemoteCANcoder;
-      configs.HardwareLimitSwitch.ReverseLimitRemoteSensorID = R_DRIVE_MOTOR;
-    elevatorMotor.getConfigurator().apply(configs);
+    var elevatorConfigs = new TalonFXConfiguration();
+      elevatorConfigs.HardwareLimitSwitch.ForwardLimitSource = ForwardLimitSourceValue.RemoteCANcoder;
+      elevatorConfigs.HardwareLimitSwitch.ForwardLimitRemoteSensorID = L_DRIVE_MOTOR;
+      elevatorConfigs.HardwareLimitSwitch.ReverseLimitSource = ReverseLimitSourceValue.RemoteCANcoder;
+      elevatorConfigs.HardwareLimitSwitch.ReverseLimitRemoteSensorID = L_DRIVE_MOTOR;
+    elevatorMotor.getConfigurator().apply(elevatorConfigs);
 
     
     driveController = new XboxController(0);
@@ -203,16 +217,16 @@ public class Robot extends TimedRobot {
   public void teleopPeriodic() {   
     //drive slower if the elevator is up
     if (elevatorMotor.getPosition().getValueAsDouble() > 2491) {
-      mulTplIR = 24.91;
+      mulTplIR = mulTplIR_SLOW;
     } else  {
-      mulTplIR = 2491;
+      mulTplIR = mulTplIR_FAST;
     }
 
     applyDeadzone();
 
     // Drive control using the left joystick on the drive controller. Forwad, backward, turn, or a combination
-    lDriveMotor.set(mulTplIR * (leftYDeadzone + leftXDeadzone));
-    rDriveMotor.set(mulTplIR * (leftYDeadzone - leftXDeadzone));
+    lDriveMotor.set(mulTplIR * (leftYDeadzone - leftXDeadzone));
+    rDriveMotor.set(mulTplIR * (leftYDeadzone + leftXDeadzone));
 
     // Front end effector control using the left bumper button on the operator controller
     if (driveController.getLeftBumperButton()) {
@@ -228,9 +242,11 @@ public class Robot extends TimedRobot {
     // End effector rotator control
     if (operatorController.getAButton()) {
       endEffectorRotator.setPosition(0);
+      endEffectorRotator.setControl(new PositionVoltage(0));
 
     } else if (operatorController.getBButton()) {
       endEffectorRotator.setPosition(END_EFFECTOR_90_DEGREES);
+      endEffectorRotator.setControl(new PositionVoltage(END_EFFECTOR_90_DEGREES));
     }
 
 
@@ -330,7 +346,7 @@ public class Robot extends TimedRobot {
         break;
       }
     }
-
+  
   // Two Cookie Oven Blue Auto
   public void twoCookieOvenBlue() {
     switch (state) {
