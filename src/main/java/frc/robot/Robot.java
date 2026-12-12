@@ -15,10 +15,12 @@ import com.ctre.phoenix6.controls.Follower;
 import com.ctre.phoenix6.controls.PositionVoltage;
 import com.ctre.phoenix6.hardware.TalonFX;
 import com.ctre.phoenix6.signals.ForwardLimitSourceValue;
+import com.ctre.phoenix6.signals.ForwardLimitTypeValue;
 import com.ctre.phoenix6.signals.InvertedValue;
 import com.ctre.phoenix6.signals.MotorAlignmentValue;
 import com.ctre.phoenix6.signals.NeutralModeValue;
 import com.ctre.phoenix6.signals.ReverseLimitSourceValue;
+import com.ctre.phoenix6.signals.ReverseLimitTypeValue;
 
 /**
  * The methods in this class are called automatically corresponding to each mode, as described in
@@ -41,8 +43,8 @@ public class Robot extends TimedRobot {
   TalonFX rDriveMotor;
   TalonFX endEffectorMotor;
   TalonFX endEffectorRotator;
-  TalonFX elevatorMotor;
-  TalonFX elevatorMotor2;
+  TalonFX leftElevatorMotor;
+  TalonFX rightElevatorMotor;
   
 
   private final XboxController driveController;
@@ -59,18 +61,19 @@ public class Robot extends TimedRobot {
   private static final int R_DRIVE_MOTOR = 1;
   private static final int END_EFFECTOR_MOTOR = 6;
   private static final int END_EFFECTOR_ROTATOR = 5;
-  private static final int ELEVATOR_MOTOR = 4;
-  private static final int ELEVATOR_MOTOR2 = 3;
+  private static final int LEFT_ELEVATOR_MOTOR = 3;
+  private static final int RIGHT_ELEVATOR_MOTOR = 4;
   private static final double END_EFFECTOR_90_DEGREES = 17;
-  private static final double AUTO_DRIVE_SPEED = 2491;
   private static final double DEADZONE_SIZE = 0.05;
   private static final double DRIVE_INPUT_SCALER = 1 / (1 - DEADZONE_SIZE);
-  private static final double END_EFFECTOR_SPEED = 2491;
-  private static final double ELEVATOR_SPEED = 2491;
-  private static final double ELEVATOR_UP = 2491;
-  private static final double mulTplIR_SLOW = 24.91;
+  private static final double END_EFFECTOR_SPEED = 0.3;
+  private static final double ELEVATOR_SPEED = 0.1;
+  private static final double ELEVATOR_UP = 40;
+  private static final double DRIVE_LIMIT_HEIGHT = 10;
+  private static final double mulTplIR_SLOW = 0.05;
   private static final double mulTplIR_FAST = 1;
-  private static final double LOW_OVEN_HEIGHT = 2491;
+  private static final double LOW_RACK_HEIGHT = 20;
+  private static final double AUTO_DRIVE_SPEED = 2491;
   private static final double TURN_90_TIME = 2491;
   private static final double INTAKE_TIME = 2491;
   private static final double TWO_COOKIE_DRIVE1 = 2491;
@@ -96,24 +99,42 @@ public class Robot extends TimedRobot {
       lDriveMotorConfigs.HardwareLimitSwitch.ReverseLimitEnable = false;
       lDriveMotorConfigs.MotorOutput.Inverted = InvertedValue.Clockwise_Positive;
     lDriveMotor.getConfigurator().apply(lDriveMotorConfigs);
+
     rDriveMotor = new TalonFX(R_DRIVE_MOTOR);
     var rDriveMotorConfigs = new TalonFXConfiguration();
       rDriveMotorConfigs.MotorOutput.Inverted = InvertedValue.CounterClockwise_Positive;
     rDriveMotor.getConfigurator().apply(rDriveMotorConfigs);
+
     endEffectorMotor = new TalonFX(END_EFFECTOR_MOTOR);
+
     endEffectorRotator = new TalonFX(END_EFFECTOR_ROTATOR);
     var endEffectorRotatorConfigs = new TalonFXConfiguration();
       endEffectorRotatorConfigs.Slot0.kP = 0.4;
     endEffectorRotator.getConfigurator().apply(endEffectorRotatorConfigs);
-    elevatorMotor = new TalonFX(ELEVATOR_MOTOR);
-    elevatorMotor2 = new TalonFX(ELEVATOR_MOTOR2);
-    elevatorMotor2.setControl(new Follower(ELEVATOR_MOTOR, MotorAlignmentValue.Opposed));
+
+    leftElevatorMotor = new TalonFX(LEFT_ELEVATOR_MOTOR);
+    rightElevatorMotor = new TalonFX(RIGHT_ELEVATOR_MOTOR);
     var elevatorConfigs = new TalonFXConfiguration();
-      elevatorConfigs.HardwareLimitSwitch.ForwardLimitSource = ForwardLimitSourceValue.RemoteCANcoder;
+      elevatorConfigs.HardwareLimitSwitch.ForwardLimitSource = ForwardLimitSourceValue.RemoteTalonFX;
       elevatorConfigs.HardwareLimitSwitch.ForwardLimitRemoteSensorID = L_DRIVE_MOTOR;
-      elevatorConfigs.HardwareLimitSwitch.ReverseLimitSource = ReverseLimitSourceValue.RemoteCANcoder;
+      elevatorConfigs.HardwareLimitSwitch.ReverseLimitSource = ReverseLimitSourceValue.RemoteTalonFX;
       elevatorConfigs.HardwareLimitSwitch.ReverseLimitRemoteSensorID = L_DRIVE_MOTOR;
-    elevatorMotor.getConfigurator().apply(elevatorConfigs);
+      elevatorConfigs.MotorOutput.Inverted = InvertedValue.Clockwise_Positive;
+      elevatorConfigs.HardwareLimitSwitch.ForwardLimitAutosetPositionEnable = true;
+      elevatorConfigs.HardwareLimitSwitch.ReverseLimitAutosetPositionEnable = true;
+      elevatorConfigs.HardwareLimitSwitch.ReverseLimitAutosetPositionValue = 0;
+      elevatorConfigs.HardwareLimitSwitch.ForwardLimitAutosetPositionValue = ELEVATOR_UP;
+      elevatorConfigs.HardwareLimitSwitch.ForwardLimitType = ForwardLimitTypeValue.NormallyClosed;
+      elevatorConfigs.HardwareLimitSwitch.ReverseLimitType = ReverseLimitTypeValue.NormallyClosed;
+      elevatorConfigs.Slot0.kP = 0.08;
+      elevatorConfigs.Slot0.kI = 0.015;
+      elevatorConfigs.Slot0.kG = 0.275;
+      elevatorConfigs.Slot0.kS = 0.125;
+      elevatorConfigs.Slot0.kV = 0.01;
+    rightElevatorMotor.getConfigurator().apply(elevatorConfigs);
+
+
+    leftElevatorMotor.setControl(new Follower(RIGHT_ELEVATOR_MOTOR, MotorAlignmentValue.Opposed));
 
     
     driveController = new XboxController(0);
@@ -132,6 +153,14 @@ public class Robot extends TimedRobot {
     m_chooser.addOption("Two Cookie Left", twoCookieLeft);
     m_chooser.addOption("Two Cookie Right", twoCookieRight);
     SmartDashboard.putData("Auto choices", m_chooser);
+
+
+    lDriveMotor.setNeutralMode(NeutralModeValue.Coast);
+    rDriveMotor.setNeutralMode(NeutralModeValue.Coast);
+    endEffectorMotor.setNeutralMode(NeutralModeValue.Coast);
+    endEffectorRotator.setNeutralMode(NeutralModeValue.Coast);
+    leftElevatorMotor.setNeutralMode(NeutralModeValue.Brake);
+    rightElevatorMotor.setNeutralMode(NeutralModeValue.Brake);
   }
 
   
@@ -216,7 +245,7 @@ public class Robot extends TimedRobot {
   @Override
   public void teleopPeriodic() {   
     //drive slower if the elevator is up
-    if (elevatorMotor.getPosition().getValueAsDouble() > 2491) {
+    if (rightElevatorMotor.getPosition().getValueAsDouble() > DRIVE_LIMIT_HEIGHT) {
       mulTplIR = mulTplIR_SLOW;
     } else  {
       mulTplIR = mulTplIR_FAST;
@@ -241,11 +270,11 @@ public class Robot extends TimedRobot {
 
     // End effector rotator control
     if (operatorController.getAButton()) {
-      endEffectorRotator.setPosition(0);
+      //endEffectorRotator.setPosition(0);
       endEffectorRotator.setControl(new PositionVoltage(0));
 
     } else if (operatorController.getBButton()) {
-      endEffectorRotator.setPosition(END_EFFECTOR_90_DEGREES);
+      //endEffectorRotator.setPosition(END_EFFECTOR_90_DEGREES);
       endEffectorRotator.setControl(new PositionVoltage(END_EFFECTOR_90_DEGREES));
     }
 
@@ -253,37 +282,33 @@ public class Robot extends TimedRobot {
     // Elevator control
     if (operatorController.getRightTriggerAxis() > 0.5) {
       //go up if the elevator is not at the top limit
-      elevatorMotor.set(ELEVATOR_SPEED);
+      rightElevatorMotor.set(ELEVATOR_SPEED);
 
     } else if (operatorController.getLeftTriggerAxis() > 0.5) {
       //go down if the elevator is not at the bottom limit
-      elevatorMotor.set(-ELEVATOR_SPEED);
+      rightElevatorMotor.set(-ELEVATOR_SPEED);
 
     } else if (operatorController.getRightStickButton()) {
       // the elevator goes allll the way down ):
-      elevatorMotor.setPosition(0);
+      rightElevatorMotor.setControl(new PositionVoltage(0));
     
     } else if (operatorController.getLeftStickButton()) {
       // the elevator goes aaaal the way up (:
-      elevatorMotor.setPosition(ELEVATOR_UP);
+      rightElevatorMotor.setControl(new PositionVoltage(ELEVATOR_UP));
 
     } else if (operatorController.getLeftBumperButton()) {
-      // the elvatorrr goes aalll the way to the low oven height set point ¯\_(ツ)_/¯
-      elevatorMotor.setPosition(LOW_OVEN_HEIGHT);
+      // the elvatorrr goes aalll the way to the low cooling rack height set point ¯\_(ツ)_/¯
+      rightElevatorMotor.setControl(new PositionVoltage(LOW_RACK_HEIGHT));
 
     } else {
-      elevatorMotor.stopMotor();
+      rightElevatorMotor.stopMotor();
     }
   }
 
   /** This function is called once when the robot is disabled. */
   @Override
   public void disabledInit() {
-    lDriveMotor.setNeutralMode(NeutralModeValue.Coast);
-    rDriveMotor.setNeutralMode(NeutralModeValue.Coast);
-    endEffectorMotor.setNeutralMode(NeutralModeValue.Coast);
-    endEffectorRotator.setNeutralMode(NeutralModeValue.Coast);
-    elevatorMotor.setNeutralMode(NeutralModeValue.Coast);
+    
   }
 
   /** This function is called periodically when disabled. */
@@ -374,14 +399,14 @@ public class Robot extends TimedRobot {
       case 3:
         if (autoTimer.get() > TURN_90_TIME) {
           driveAuto(RobotSide.both, 0.0);
-          elevatorMotor.set(ELEVATOR_SPEED);
+          rightElevatorMotor.set(ELEVATOR_SPEED);
           autoTimer.reset();
           state++;
         }
         break;
       case 4:
-        if (elevatorMotor.getPosition().getValueAsDouble() > ELEVATOR_UP) {
-          elevatorMotor.stopMotor();
+        if (rightElevatorMotor.getPosition().getValueAsDouble() > ELEVATOR_UP) {
+          rightElevatorMotor.stopMotor();
           endEffectorRotator.setPosition(END_EFFECTOR_90_DEGREES);
           driveAuto(RobotSide.both, AUTO_DRIVE_SPEED);
           autoTimer.reset();
@@ -406,7 +431,7 @@ public class Robot extends TimedRobot {
         break;
       case 7:
         if (autoTimer.get() > OVEN_BACKUP1) {
-          elevatorMotor.setPosition(0);
+          rightElevatorMotor.setPosition(0);
           driveAuto(RobotSide.right, -AUTO_DRIVE_SPEED);
           autoTimer.reset();
           state++;
@@ -459,14 +484,14 @@ public class Robot extends TimedRobot {
       case 3:
         if (autoTimer.get() > TURN_90_TIME) {
           driveAuto(RobotSide.both, 0.0);
-          elevatorMotor.set(ELEVATOR_SPEED);
+          rightElevatorMotor.set(ELEVATOR_SPEED);
           autoTimer.reset();
           state++;
         }
         break;
       case 4:
-        if (elevatorMotor.getPosition().getValueAsDouble() > ELEVATOR_UP) {
-          elevatorMotor.stopMotor();
+        if (rightElevatorMotor.getPosition().getValueAsDouble() > ELEVATOR_UP) {
+          rightElevatorMotor.stopMotor();
           endEffectorRotator.setPosition(END_EFFECTOR_90_DEGREES);
           driveAuto(RobotSide.both, AUTO_DRIVE_SPEED);
           autoTimer.reset();
@@ -491,7 +516,7 @@ public class Robot extends TimedRobot {
         break;
       case 7:
         if (autoTimer.get() > 2491) {
-          elevatorMotor.setPosition(OVEN_BACKUP1);
+          rightElevatorMotor.setPosition(OVEN_BACKUP1);
           driveAuto(RobotSide.left, -AUTO_DRIVE_SPEED);
           autoTimer.reset();
           state++;
@@ -528,14 +553,14 @@ public class Robot extends TimedRobot {
       case 1: 
         if (autoTimer.get() > ONE_COOKIE_DRIVE1) {
           driveAuto(RobotSide.both, 0.0);
-          elevatorMotor.set(ELEVATOR_SPEED);
+          rightElevatorMotor.set(ELEVATOR_SPEED);
           autoTimer.reset();
           state++;
         }
         break;
       case 2:
-        if (elevatorMotor.getPosition().getValueAsDouble() > ELEVATOR_UP) {
-          elevatorMotor.stopMotor();
+        if (rightElevatorMotor.getPosition().getValueAsDouble() > ELEVATOR_UP) {
+          rightElevatorMotor.stopMotor();
           endEffectorRotator.setPosition(END_EFFECTOR_90_DEGREES);
           driveAuto(RobotSide.right, AUTO_DRIVE_SPEED);
           autoTimer.reset();
@@ -560,7 +585,7 @@ public class Robot extends TimedRobot {
         break;
       case 5:
         if (autoTimer.get() > OVEN_BACKUP1) {
-          elevatorMotor.setPosition(0);
+          rightElevatorMotor.setPosition(0);
           driveAuto(RobotSide.right, -AUTO_DRIVE_SPEED);
           autoTimer.reset();
           state++;
@@ -597,14 +622,14 @@ public class Robot extends TimedRobot {
       case 1: 
         if (autoTimer.get() > 2491) {
           driveAuto(RobotSide.both, ONE_COOKIE_DRIVE1);
-          elevatorMotor.set(ELEVATOR_SPEED);
+          rightElevatorMotor.set(ELEVATOR_SPEED);
           autoTimer.reset();
           state++;
         }
         break;
       case 2:
-        if (elevatorMotor.getPosition().getValueAsDouble() > ELEVATOR_UP) {
-          elevatorMotor.stopMotor();
+        if (rightElevatorMotor.getPosition().getValueAsDouble() > ELEVATOR_UP) {
+          rightElevatorMotor.stopMotor();
           endEffectorRotator.setPosition(END_EFFECTOR_90_DEGREES);
           driveAuto(RobotSide.left, AUTO_DRIVE_SPEED);
           autoTimer.reset();
@@ -629,7 +654,7 @@ public class Robot extends TimedRobot {
         break;
       case 5:
         if (autoTimer.get() > OVEN_BACKUP1) {
-          elevatorMotor.setPosition(0);
+          rightElevatorMotor.setPosition(0);
           driveAuto(RobotSide.left, -AUTO_DRIVE_SPEED);
           autoTimer.reset();
           state++;
@@ -666,14 +691,14 @@ public class Robot extends TimedRobot {
       case 1: 
         if (autoTimer.get() > ONE_COOKIE_DRIVE1) {
           driveAuto(RobotSide.both, AUTO_DRIVE_SPEED);
-          elevatorMotor.set(ELEVATOR_SPEED);
+          rightElevatorMotor.set(ELEVATOR_SPEED);
           autoTimer.reset();
           state++;
         }
         break;
       case 2:
-        if (elevatorMotor.getPosition().getValueAsDouble() > ELEVATOR_UP) {
-          elevatorMotor.stopMotor();
+        if (rightElevatorMotor.getPosition().getValueAsDouble() > ELEVATOR_UP) {
+          rightElevatorMotor.stopMotor();
           endEffectorRotator.setPosition(END_EFFECTOR_90_DEGREES);
           driveAuto(RobotSide.left, AUTO_DRIVE_SPEED);
           autoTimer.reset();
@@ -706,14 +731,14 @@ public class Robot extends TimedRobot {
       case 1: 
         if (autoTimer.get() > ONE_COOKIE_DRIVE1) {
           driveAuto(RobotSide.both, 0.0);
-          elevatorMotor.set(ELEVATOR_SPEED);
+          rightElevatorMotor.set(ELEVATOR_SPEED);
           autoTimer.reset();
           state++;
         }
         break;
       case 2:
-        if (elevatorMotor.getPosition().getValueAsDouble() > ELEVATOR_UP) {
-          elevatorMotor.stopMotor();
+        if (rightElevatorMotor.getPosition().getValueAsDouble() > ELEVATOR_UP) {
+          rightElevatorMotor.stopMotor();
           endEffectorRotator.setPosition(END_EFFECTOR_90_DEGREES);
           driveAuto(RobotSide.right, AUTO_DRIVE_SPEED);
           autoTimer.reset();
@@ -762,14 +787,14 @@ public class Robot extends TimedRobot {
       case 3:
         if (autoTimer.get() > TURN_90_TIME) {
           driveAuto(RobotSide.both, 0.0);
-          elevatorMotor.set(ELEVATOR_SPEED);  
+          rightElevatorMotor.set(ELEVATOR_SPEED);  
           autoTimer.reset();
           state++;
         }
         break;
       case 4:
-        if (elevatorMotor.getPosition().getValueAsDouble() > ELEVATOR_UP) {
-          elevatorMotor.stopMotor();
+        if (rightElevatorMotor.getPosition().getValueAsDouble() > ELEVATOR_UP) {
+          rightElevatorMotor.stopMotor();
           endEffectorRotator.setPosition(END_EFFECTOR_90_DEGREES);
           driveAuto(RobotSide.both, AUTO_DRIVE_SPEED);        
           autoTimer.reset();  
@@ -817,14 +842,14 @@ public class Robot extends TimedRobot {
       case 3:
         if (autoTimer.get() > TURN_90_TIME) {
           driveAuto(RobotSide.both, 0.0);
-          elevatorMotor.set(ELEVATOR_SPEED);
+          rightElevatorMotor.set(ELEVATOR_SPEED);
           autoTimer.reset();
           state++;
         }
         break;
       case 4:
-        if (elevatorMotor.getPosition().getValueAsDouble() > ELEVATOR_UP) {
-          elevatorMotor.stopMotor();
+        if (rightElevatorMotor.getPosition().getValueAsDouble() > ELEVATOR_UP) {
+          rightElevatorMotor.stopMotor();
           endEffectorRotator.setPosition(END_EFFECTOR_90_DEGREES);
           driveAuto(RobotSide.both, AUTO_DRIVE_SPEED);
           autoTimer.reset();
